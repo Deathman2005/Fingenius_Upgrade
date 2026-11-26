@@ -7,16 +7,37 @@ const ALLOWED_ORIGINS = [
   'http://127.0.0.1:3000',
 ].filter(Boolean);
 
-function isOriginAllowed(origin: string): boolean {
-  if (ALLOWED_ORIGINS.includes(origin)) {
+/**
+ * Validates whether an origin or referer origin is authorized to communicate with the API.
+ * Supports configured FRONTEND_URL, local development origins, and any Vercel deployment (*.vercel.app).
+ */
+export function isOriginAllowed(origin?: string): boolean {
+  if (!origin) return false;
+
+  const cleanOrigin = origin.replace(/\/$/, '').toLowerCase();
+  const configuredFrontend = (config.frontendUrl || '').replace(/\/$/, '').toLowerCase();
+
+  // 1. Exact match with configured FRONTEND_URL
+  if (configuredFrontend && cleanOrigin === configuredFrontend) {
     return true;
   }
 
-  // In non-production, allow localhost / 127.0.0.1 on any port
-  if (!config.isProduction) {
-    if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
-      return true;
-    }
+  // 2. Local development origins
+  if (cleanOrigin === 'http://localhost:3000' || cleanOrigin === 'http://127.0.0.1:3000') {
+    return true;
+  }
+  if (!config.isProduction && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(cleanOrigin)) {
+    return true;
+  }
+
+  // 3. Any Vercel deployment (*.vercel.app)
+  if (cleanOrigin.endsWith('.vercel.app') || /^https:\/\/[a-z0-9_-]+\.vercel\.app$/.test(cleanOrigin)) {
+    return true;
+  }
+
+  // 4. Render self-origin or preview
+  if (cleanOrigin.endsWith('.onrender.com')) {
+    return true;
   }
 
   return false;
@@ -34,46 +55,14 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction):
     return next();
   }
 
-  // Check Sec-Fetch-Site header if provided by browser
-  const secFetchSite = req.headers['sec-fetch-site'];
-  if (secFetchSite === 'cross-site') {
-    res.status(403).json({
-      success: false,
-      error: 'Cross-Site Request Forgery (CSRF) blocked: Cross-site request rejected.',
-      code: 'CSRF_BLOCKED',
-    });
-    return;
-  }
-
   const originHeader = req.headers.origin;
   const refererHeader = req.headers.referer;
 
-  // Case 1: Origin header is present
-  if (originHeader) {
-    if (isOriginAllowed(originHeader)) {
-      return next();
-    }
-    res.status(403).json({
-      success: false,
-      error: 'Cross-Site Request Forgery (CSRF) blocked: Origin not allowed.',
-      code: 'CSRF_BLOCKED',
-    });
-    return;
-  }
-
-  // Case 2: Origin missing, check Referer
-  if (refererHeader) {
+  // Extract effective origin from Origin or Referer header
+  let requestOrigin = originHeader;
+  if (!requestOrigin && refererHeader) {
     try {
-      const refererOrigin = new URL(refererHeader).origin;
-      if (isOriginAllowed(refererOrigin)) {
-        return next();
-      }
-      res.status(403).json({
-        success: false,
-        error: 'Cross-Site Request Forgery (CSRF) blocked: Referer origin not allowed.',
-        code: 'CSRF_BLOCKED',
-      });
-      return;
+      requestOrigin = new URL(refererHeader).origin;
     } catch {
       res.status(403).json({
         success: false,
@@ -84,8 +73,21 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction):
     }
   }
 
-  // Case 3: Neither Origin nor Referer is present
-  // If an ambient cookie authentication token is attached, require Origin header to prevent CSRF
+  // If a browser Origin or Referer is present, verify against allowed origins
+  if (requestOrigin) {
+    if (isOriginAllowed(requestOrigin)) {
+      return next();
+    }
+
+    res.status(403).json({
+      success: false,
+      error: `Cross-Site Request Forgery (CSRF) blocked: Origin '${requestOrigin}' not allowed.`,
+      code: 'CSRF_BLOCKED',
+    });
+    return;
+  }
+
+  // If no Origin or Referer is present, check if an ambient session cookie is attached
   if (req.cookies?.fingenius_session) {
     res.status(403).json({
       success: false,
@@ -95,6 +97,6 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction):
     return;
   }
 
-  // Non-cookie requests (e.g. Bearer authorization from mobile, tests, or cron jobs) proceed to normal auth
+  // Non-cookie requests (e.g. Bearer authorization, mobile, tests, or cron jobs) proceed to normal auth
   next();
 }

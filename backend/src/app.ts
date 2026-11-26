@@ -5,7 +5,7 @@ import helmet from 'helmet';
 import { config } from './config/environment';
 import apiRouter from './routes';
 import { notFoundHandler, errorHandler } from './middleware/error.middleware';
-import { csrfProtection } from './middleware/csrf.middleware';
+import { csrfProtection, isOriginAllowed } from './middleware/csrf.middleware';
 import { noSqlSanitizer } from './middleware/sanitize.middleware';
 import { apiLimiter } from './middleware/rateLimiter';
 
@@ -30,12 +30,6 @@ export function createApp(): Express {
   );
 
   // Cross-Origin Resource Sharing (CORS) Whitelist
-  const allowedOrigins = [
-    config.frontendUrl,
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-  ].filter(Boolean);
-
   app.use(
     cors({
       origin: (origin, callback) => {
@@ -44,20 +38,12 @@ export function createApp(): Express {
           return callback(null, true);
         }
 
-        if (allowedOrigins.includes(origin)) {
+        if (isOriginAllowed(origin)) {
           return callback(null, true);
         }
 
-        // In non-production, permit local development ports
-        if (!config.isProduction) {
-          const isLocalhost = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
-          if (isLocalhost) {
-            return callback(null, true);
-          }
-        }
-
         // Strict rejection for unauthorized origins
-        return callback(new Error('Not allowed by CORS policy'));
+        return callback(new Error(`Not allowed by CORS policy: ${origin}`));
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],

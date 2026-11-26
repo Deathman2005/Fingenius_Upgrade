@@ -35,6 +35,10 @@ export default function LoginPage() {
         throw new Error(data.error || (isLogin ? 'Login failed' : 'Registration failed'));
       }
 
+      if (typeof window !== 'undefined' && data.token) {
+        localStorage.setItem('fingenius_token', data.token);
+      }
+
       await refreshTier();
       router.push('/dashboard?auth=success');
     } catch (err: any) {

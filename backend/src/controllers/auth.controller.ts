@@ -30,6 +30,7 @@ export class AuthController {
           tier: user.tier,
           role: user.role,
         },
+        token,
       });
     } catch (error: any) {
       res.status(400).json({ error: error.message || 'Registration failed' });
@@ -51,6 +52,7 @@ export class AuthController {
           tier: user.tier,
           role: user.role,
         },
+        token,
       });
     } catch (error: any) {
       res.status(401).json({ error: error.message || 'Invalid credentials' });

@@ -25,6 +25,14 @@ export async function fetchApi(
     headers.set('Content-Type', 'application/json');
   }
 
+  // Attach Bearer token if stored in localStorage (resilient cross-origin cookie fallback)
+  if (typeof window !== 'undefined') {
+    const token = localStorage.getItem('fingenius_token');
+    if (token && !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+  }
+
   return fetch(url, {
     ...options,
     headers,

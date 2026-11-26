@@ -85,6 +85,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     } catch (err) {
       console.error('Logout error:', err);
     } finally {
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('fingenius_token');
+      }
       setUser(null);
       setTier('free');
       window.location.href = '/login';
